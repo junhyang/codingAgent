@@ -340,6 +340,101 @@ class LLMClient:
                 original_error=e,
             ) from e
 
+    async def invoke_with_tools(
+        self,
+        messages: list[dict[str, Any]],
+        tools: list[dict[str, Any]] | None = None,
+    ) -> dict[str, Any]:
+        """Non-streaming LLM call with function calling / tool_use support.
+
+        Uses the OpenAI Chat Completions API ``tools`` parameter so the model
+        can natively invoke registered actions instead of emitting JSON in
+        free-form text.
+
+        Args:
+            messages: Conversation messages in dict format. Each dict must have
+                ``role`` and ``content`` keys. May also include ``tool_calls``
+                (for assistant messages with tool invocations) and
+                ``tool_call_id`` (for tool result messages).
+            tools: Optional list of tool definitions in OpenAI function calling
+                format. When provided, the model may choose to call tools.
+
+        Returns:
+            A dict with keys:
+            - ``content``: Text content of the assistant response (may be empty
+              when the model makes tool calls instead).
+            - ``tool_calls``: List of tool call dicts (empty if no tools called).
+              Each has ``id``, ``function.name``, ``function.arguments``.
+            - ``finish_reason``: The stop reason (``"stop"``, ``"tool_calls"``, etc.)
+
+        Raises:
+            LLMClientError: If the request fails or times out.
+        """
+        client = self._get_client()
+
+        # Normalize messages: strip None content, ensure valid types
+        api_messages: list[dict[str, Any]] = []
+        for m in messages:
+            msg = dict(m)
+            # Ensure content is at least empty string (OpenAI requires it)
+            if "content" in msg and msg["content"] is None:
+                msg["content"] = ""
+            api_messages.append(msg)
+
+        kwargs: dict[str, Any] = {
+            "model": self.model,
+            "messages": api_messages,
+            "temperature": self.temperature,
+        }
+        if self.max_tokens is not None:
+            kwargs["max_tokens"] = self.max_tokens
+        if tools:
+            kwargs["tools"] = tools
+
+        try:
+            response = await client.chat.completions.create(**kwargs)
+            choice = response.choices[0]
+            message = choice.message
+
+            # Extract tool calls if present
+            tool_calls_list: list[dict[str, Any]] = []
+            if message.tool_calls:
+                for tc in message.tool_calls:
+                    tool_calls_list.append({
+                        "id": tc.id,
+                        "function": {
+                            "name": tc.function.name,
+                            "arguments": tc.function.arguments,
+                        },
+                    })
+
+            return {
+                "content": message.content or "",
+                "tool_calls": tool_calls_list,
+                "finish_reason": choice.finish_reason or "stop",
+            }
+        except APITimeoutError as e:
+            raise LLMClientError(
+                f"Request timed out after {self.timeout}s",
+                provider_url=self.base_url,
+                model_id=self.model,
+                original_error=e,
+            ) from e
+        except APIError as e:
+            raise LLMClientError(
+                f"API error: {e.message}",
+                provider_url=self.base_url,
+                model_id=self.model,
+                original_error=e,
+            ) from e
+        except Exception as e:
+            raise LLMClientError(
+                f"Unexpected error: {e}",
+                provider_url=self.base_url,
+                model_id=self.model,
+                original_error=e,
+            ) from e
+
     async def chat_completion(
         self, messages: list[ChatMessage], *, stream: bool = False
     ) -> str:
@@ -395,10 +490,15 @@ class LLMClient:
 
     @staticmethod
     def _format_messages(
-        messages: list[ChatMessage] | list[dict[str, str]],
-    ) -> list[dict[str, str]]:
-        """Normalize messages to dict format for the OpenAI SDK."""
-        result: list[dict[str, str]] = []
+        messages: list[ChatMessage] | list[dict[str, Any]],
+    ) -> list[dict[str, Any]]:
+        """Normalize messages to dict format for the OpenAI SDK.
+
+        Handles both ChatMessage objects and raw dicts. Raw dicts with
+        ``tool_calls`` or ``tool_call_id`` keys are passed through as-is
+        to support the function calling protocol.
+        """
+        result: list[dict[str, Any]] = []
         for m in messages:
             if isinstance(m, ChatMessage):
                 result.append({"role": m.role, "content": m.content})

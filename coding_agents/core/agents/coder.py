@@ -1,7 +1,7 @@
-"""CoderAgent — writes clean, well-documented code.
+"""CoderAgent — writes and edits code files.
 
-The Coder SubAgent has access to read_file, write_file, and list_directory.
-It reads existing files before modifying them and produces clean code.
+The Coder SubAgent has access to file I/O and navigation tools.
+It prefers edit_file over write_file for modifying existing files.
 """
 
 from __future__ import annotations
@@ -10,21 +10,26 @@ from coding_agents.core.agents.base import BaseSubAgent, SubAgentConfig, SubAgen
 from coding_agents.llm.client import LLMClient
 
 _DEFAULT_SYSTEM_PROMPT = (
-    "You are a coding agent. Write clean, well-documented Python code. "
-    "Read existing files before modifying them."
+    "You are a coding agent. Write clean, idiomatic code. "
+    "When modifying existing files, prefer edit_file over write_file — "
+    "it makes targeted changes rather than rewriting entire files. "
+    "Always read a file before editing it to ensure your old_string matches exactly."
 )
 
 
 class CoderAgent(BaseSubAgent):
     """SubAgent that writes and modifies code files.
 
-    Has access to: read_file, write_file, list_directory.
+    Has access to: read_file, write_file, edit_file, list_directory, glob, grep.
     """
 
     DEFAULT_CONFIG = SubAgentConfig(
         role="coder",
         system_prompt=_DEFAULT_SYSTEM_PROMPT,
-        allowed_tools=["read_file", "write_file", "list_directory"],
+        allowed_tools=[
+            "read_file", "write_file", "edit_file",
+            "list_directory", "glob", "grep",
+        ],
         paradigm="react",
     )
 
@@ -50,7 +55,7 @@ class CoderAgent(BaseSubAgent):
             context: Optional additional context (e.g., file contents).
 
         Returns:
-            A SubAgentResult with the coding outcome.
+            A SubAgentResult with the coding outcome, including files modified.
         """
         full_task = f"{self._config.system_prompt}\n\nTask: {task}"
 
@@ -62,11 +67,11 @@ class CoderAgent(BaseSubAgent):
                 if step.get("type") == "action":
                     action_info = step.get("content", {})
                     if isinstance(action_info, dict):
-                        if action_info.get("action") == "write_file":
-                            params = action_info.get("params", {})
-                            path = params.get("path", "")
-                            if path:
-                                files_modified.append(str(path))
+                        action_name = action_info.get("action", "")
+                        params = action_info.get("params", {})
+                        path = params.get("path", "")
+                        if path and action_name in ("write_file", "edit_file"):
+                            files_modified.append(str(path))
 
             return SubAgentResult(
                 success=True,

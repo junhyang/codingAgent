@@ -1,7 +1,7 @@
 """AnalyzerAgent — analyzes code architecture and patterns.
 
-The Analyzer SubAgent has access to read_file, search_code, and list_directory.
-It searches and reads code to understand architecture, dependencies, and patterns.
+The Analyzer SubAgent has broad read access including search tools.
+It uses glob/grep to discover files and search_code for detailed content analysis.
 """
 
 from __future__ import annotations
@@ -10,21 +10,22 @@ from coding_agents.core.agents.base import BaseSubAgent, SubAgentConfig, SubAgen
 from coding_agents.llm.client import LLMClient
 
 _DEFAULT_SYSTEM_PROMPT = (
-    "You are a code analysis agent. Search and read code to understand "
-    "architecture, dependencies, and patterns."
+    "You are a code analysis agent. Use glob to discover relevant files, "
+    "grep and search_code to find patterns, and read_file to examine details. "
+    "Provide structured analysis covering architecture, dependencies, and patterns."
 )
 
 
 class AnalyzerAgent(BaseSubAgent):
     """SubAgent that analyzes code structure and patterns.
 
-    Has access to: read_file, search_code, list_directory.
+    Has access to: read_file, search_code, list_directory, glob, grep.
     """
 
     DEFAULT_CONFIG = SubAgentConfig(
         role="analyzer",
         system_prompt=_DEFAULT_SYSTEM_PROMPT,
-        allowed_tools=["read_file", "search_code", "list_directory"],
+        allowed_tools=["read_file", "search_code", "list_directory", "glob", "grep"],
         paradigm="react",
     )
 

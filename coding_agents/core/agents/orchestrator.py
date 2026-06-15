@@ -61,6 +61,42 @@ _SIMPLE_MESSAGE_PATTERNS = frozenset(
     {"hello", "hi", "hey", "thanks", "thank you", "bye", "goodbye", "ok", "okay"}
 )
 
+_DECOMPOSITION_DAG_PROMPT = """\
+You are a task orchestrator for a coding agent. Decompose the user's request into a PlanDAG.
+
+Output a JSON object with the following structure:
+{
+  "goal": "High-level goal",
+  "steps": [
+    {
+      "id": "s1",
+      "kind": "research|plan|code|test|review|observe|ask_user|gate",
+      "title": "Short title",
+      "description": "What this step should accomplish",
+      "inputs": {"slot_name": "step_id.output_field"},
+      "outputs": ["slot_name"],
+      "capabilities": ["fs.read", "search.grep", "shell.run", ...],
+      "cost_estimate_usd": 0.01,
+      "parallel_group": "group_name or null",
+      "user_approval_required": false
+    }
+  ],
+  "edges": [
+    {"from": "s1", "to": "s3", "slot": "field_name"}
+  ],
+  "budget_usd": 1.0,
+  "risks": ["risk1", "risk2"]
+}
+
+Rules:
+- Use the minimum number of steps needed
+- For simple questions, use a single "research" step
+- For coding tasks, typical flow: research -> plan -> code -> test -> review
+- Steps with the same parallel_group run concurrently
+- GATE steps block downstream on predicate failure
+- Output ONLY the JSON object, no other text
+"""
+
 
 class Orchestrator:
     """Central orchestrator that decomposes tasks and routes to SubAgents.
@@ -215,6 +251,92 @@ class Orchestrator:
             reasoning_trace=reasoning_trace,
             memory_updates=memory_updates,
         )
+
+    async def decompose_to_dag(self, user_message: str) -> PlanDAG:
+        """Decompose a user message into a PlanDAG (v2 method).
+
+        Calls the LLM to produce a structured PlanDAG JSON, then parses
+        and validates it.
+
+        Args:
+            user_message: The user's message to decompose.
+
+        Returns:
+            A validated PlanDAG.
+
+        Raises:
+            ValueError: If the LLM output cannot be parsed as a valid PlanDAG.
+        """
+        from coding_agents.core.plan.dag import PlanDAG, PlanStep, StepKind
+        from coding_agents.core.plan.validator import validate
+
+        dag_prompt = _DECOMPOSITION_DAG_PROMPT.replace(
+            "{message}", user_message
+        )
+
+        messages: list[ChatMessage] = [
+            ChatMessage(role="system", content=dag_prompt),
+            ChatMessage(role="user", content=user_message),
+        ]
+
+        response = await self._llm_client.invoke(messages)
+
+        # Parse JSON
+        text = response.strip()
+        if text.startswith("```"):
+            lines = text.split("\n")
+            lines = [line for line in lines if not line.strip().startswith("```")]
+            text = "\n".join(lines)
+
+        start_idx = text.find("{")
+        end_idx = text.rfind("}")
+        if start_idx == -1 or end_idx == -1:
+            raise ValueError("Could not find JSON in LLM response.")
+
+        try:
+            data = json.loads(text[start_idx : end_idx + 1])
+        except json.JSONDecodeError as exc:
+            raise ValueError(f"Invalid JSON from LLM: {exc}") from exc
+
+        steps = []
+        for s in data.get("steps", []):
+            kind_str = s.get("kind", "research")
+            try:
+                kind = StepKind(kind_str)
+            except ValueError:
+                kind = StepKind.RESEARCH
+
+            steps.append(
+                PlanStep(
+                    id=s.get("id", f"step_{len(steps)}"),
+                    kind=kind,
+                    title=s.get("title", ""),
+                    description=s.get("description", ""),
+                    inputs=s.get("inputs", {}),
+                    outputs=s.get("outputs", []),
+                    capabilities=s.get("capabilities", []),
+                    cost_estimate_usd=s.get("cost_estimate_usd", 0.01),
+                    parallel_group=s.get("parallel_group"),
+                    user_approval_required=s.get("user_approval_required", False),
+                )
+            )
+
+        edges = [
+            (e["from"], e["to"], e.get("slot", "default"))
+            for e in data.get("edges", [])
+        ]
+
+        dag = PlanDAG(
+            goal=data.get("goal", user_message),
+            steps=steps,
+            edges=edges,
+            budget_usd=data.get("budget_usd", 1.0),
+            estimated_runtime_s=data.get("estimated_runtime_s", 60.0),
+            risks=data.get("risks", []),
+        )
+
+        validate(dag)
+        return dag
 
     async def _decompose_task(self, message: str, context: str) -> list[SubTask]:
         """Decompose a user message into a list of SubTasks.

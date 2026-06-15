@@ -1,7 +1,8 @@
 """DebuggerAgent — analyzes errors and finds root causes.
 
-The Debugger SubAgent has access to read_file, search_code, and execute_command.
-It analyzes errors, searches for root causes, and runs diagnostic commands.
+The Debugger SubAgent combines code search with command execution to
+diagnose issues. It uses grep to locate error sources and execute_command
+to run diagnostic commands.
 """
 
 from __future__ import annotations
@@ -10,21 +11,22 @@ from coding_agents.core.agents.base import BaseSubAgent, SubAgentConfig, SubAgen
 from coding_agents.llm.client import LLMClient
 
 _DEFAULT_SYSTEM_PROMPT = (
-    "You are a debugging agent. Analyze errors, search for root causes, "
-    "and run diagnostic commands."
+    "You are a debugging agent. When given an error, use grep and read_file to "
+    "locate the source, then execute_command to reproduce or diagnose the issue. "
+    "Always read the relevant source before suggesting a fix."
 )
 
 
 class DebuggerAgent(BaseSubAgent):
     """SubAgent that debugs issues and finds root causes.
 
-    Has access to: read_file, search_code, execute_command.
+    Has access to: read_file, search_code, execute_command, glob, grep.
     """
 
     DEFAULT_CONFIG = SubAgentConfig(
         role="debugger",
         system_prompt=_DEFAULT_SYSTEM_PROMPT,
-        allowed_tools=["read_file", "search_code", "execute_command"],
+        allowed_tools=["read_file", "search_code", "execute_command", "glob", "grep"],
         paradigm="react",
     )
 

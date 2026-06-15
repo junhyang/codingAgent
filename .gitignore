@@ -1,13 +1,18 @@
 # Environment and secrets
 .env
 *.env.local
+.env.*
 
-# Python bytecode (keep for faster imports)
-# __pycache__/ — retained
+# Python bytecode
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
 
 # Distribution / packaging
 dist/
 build/
+*.egg-info/
 *.egg
 
 # Virtual environments
@@ -20,6 +25,7 @@ env/
 .idea/
 *.swp
 *.swo
+*~
 
 # SQLite databases (runtime generated)
 *.db
@@ -28,11 +34,11 @@ env/
 *.sqlite
 *.sqlite3
 
-# Qdrant/Neo4j data volumes
+# Qdrant / Neo4j data volumes
 qdrant_data/
 neo4j_data/
 
-# Generated/test files (not part of the project)
+# Generated / test files
 two_sum.py
 
 # OS files
@@ -40,7 +46,7 @@ two_sum.py
 Thumbs.db
 desktop.ini
 
-# Kiro (all internal files)
+# Kiro
 .kiro/
 
 # Coverage
@@ -48,3 +54,12 @@ htmlcov/
 .coverage
 .coverage.*
 coverage.xml
+
+# MyPy cache
+.mypy_cache/
+
+# Ruff cache
+.ruff_cache/
+
+# pytest cache
+.pytest_cache/

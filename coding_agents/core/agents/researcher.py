@@ -1,7 +1,7 @@
 """ResearcherAgent — searches the codebase for relevant information.
 
-The Researcher SubAgent has access to search_code, read_file, and list_directory.
-It searches the codebase to find relevant code, patterns, and documentation.
+The Researcher SubAgent has broad read and search access to discover
+code, patterns, and documentation across the project.
 """
 
 from __future__ import annotations
@@ -10,21 +10,22 @@ from coding_agents.core.agents.base import BaseSubAgent, SubAgentConfig, SubAgen
 from coding_agents.llm.client import LLMClient
 
 _DEFAULT_SYSTEM_PROMPT = (
-    "You are a research agent. Search the codebase to find relevant code, "
-    "patterns, and documentation."
+    "You are a research agent. Start by using glob to discover relevant files, "
+    "then grep and search_code to find specific patterns, and read_file to examine "
+    "details. Provide thorough, well-organized findings."
 )
 
 
 class ResearcherAgent(BaseSubAgent):
     """SubAgent that researches the codebase for information.
 
-    Has access to: search_code, read_file, list_directory.
+    Has access to: search_code, read_file, list_directory, glob, grep.
     """
 
     DEFAULT_CONFIG = SubAgentConfig(
         role="researcher",
         system_prompt=_DEFAULT_SYSTEM_PROMPT,
-        allowed_tools=["search_code", "read_file", "list_directory"],
+        allowed_tools=["search_code", "read_file", "list_directory", "glob", "grep"],
         paradigm="react",
     )
 

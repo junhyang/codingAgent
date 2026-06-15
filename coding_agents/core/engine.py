@@ -8,6 +8,9 @@ When an Orchestrator is provided, the engine delegates to it for task
 decomposition and SubAgent routing. Otherwise, it uses the direct
 paradigm-based execution path for backward compatibility.
 
+In v2, the engine also supports PlanDAG-based execution via the
+PlanDAGScheduler when a PlanDAG is provided.
+
 Public API:
     - ``AgentResponse``: Structured result from agent execution.
     - ``AgentEngine``: Core execution engine class.
@@ -16,6 +19,7 @@ Public API:
 from __future__ import annotations
 
 import logging
+import uuid
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
@@ -27,6 +31,9 @@ from coding_agents.memory.manager import MemoryManager
 
 if TYPE_CHECKING:
     from coding_agents.core.agents.orchestrator import Orchestrator
+    from coding_agents.core.plan.dag import PlanDAG
+    from coding_agents.core.plan.scheduler import PlanDAGScheduler
+    from coding_agents.observability import AuditLog, CostTracker
 
 logger = logging.getLogger(__name__)
 
@@ -41,11 +48,17 @@ class AgentResponse:
             actions, observations, reflections).
         memory_updates: List of memory item IDs created or updated
             during execution.
+        cost_usd: Total LLM cost incurred (v2).
+        trace_id: OpenTelemetry trace identifier (v2).
+        session_id: Session identifier for audit/replay (v2).
     """
 
     answer: str
     reasoning_trace: list[dict[str, Any]] = field(default_factory=list)
     memory_updates: list[str] = field(default_factory=list)
+    cost_usd: float = 0.0
+    trace_id: str = ""
+    session_id: str = ""
 
 
 class AgentEngine:
@@ -78,6 +91,9 @@ class AgentEngine:
         action_registry: ActionRegistry,
         max_steps: int = 20,
         orchestrator: Orchestrator | None = None,
+        cost_tracker: CostTracker | None = None,
+        audit_log: AuditLog | None = None,
+        plan_scheduler: PlanDAGScheduler | None = None,
     ) -> None:
         """Initialize the AgentEngine with its dependencies.
 
@@ -90,6 +106,9 @@ class AgentEngine:
             orchestrator: Optional Orchestrator for SubAgent-based execution.
                 If provided, run() delegates to the Orchestrator instead of
                 direct paradigm execution.
+            cost_tracker: Optional v2 CostTracker for LLM cost accounting.
+            audit_log: Optional v2 AuditLog for tool call recording.
+            plan_scheduler: Optional v2 PlanDAGScheduler for DAG-based execution.
         """
         self._llm_client = llm_client
         self._memory_manager = memory_manager
@@ -97,6 +116,9 @@ class AgentEngine:
         self._action_registry = action_registry
         self._max_steps = max_steps
         self._orchestrator = orchestrator
+        self._cost_tracker = cost_tracker
+        self._audit_log = audit_log
+        self._plan_scheduler = plan_scheduler
         self._initialized = False
 
     @property
@@ -268,6 +290,114 @@ class AgentEngine:
             answer=result.answer,
             reasoning_trace=result.reasoning_trace,
             memory_updates=memory_updates,
+        )
+
+    async def run_plan(self, dag: PlanDAG, session_id: str = "") -> AgentResponse:
+        """Execute a PlanDAG via the PlanDAGScheduler.
+
+        This is the v2 execution path. Each step is routed to a Reasoner
+        via capability matching, with data flow, gates, and parallelism.
+
+        Args:
+            dag: The PlanDAG to execute.
+            session_id: Optional session identifier for audit/replay.
+
+        Returns:
+            An AgentResponse with the synthesized final answer.
+
+        Raises:
+            RuntimeError: If no PlanDAGScheduler is configured.
+        """
+        if self._plan_scheduler is None:
+            raise RuntimeError(
+                "PlanDAGScheduler not configured. "
+                "Provide a scheduler to AgentEngine to use run_plan()."
+            )
+
+        sid = session_id or uuid.uuid4().hex[:12]
+        trace_id = uuid.uuid4().hex
+
+        # Record session start in audit log
+        if self._audit_log:
+            from coding_agents.observability import AuditEntry
+            from datetime import datetime, timezone
+
+            await self._audit_log.record(
+                AuditEntry(
+                    timestamp=datetime.now(timezone.utc),
+                    session_id=sid,
+                    step_id="__plan_start__",
+                    tool_name="plan.execute",
+                    tool_version="2.0",
+                    params={"goal": dag.goal, "step_count": len(dag.steps)},
+                    result=None,
+                    side_effects=[],
+                    duration_ms=0,
+                )
+            )
+
+        # Execute the DAG
+        step_results = await self._plan_scheduler.execute(dag)
+
+        # Synthesize final answer
+        successful = [sr for sr in step_results.values() if sr.success]
+        if not successful:
+            errors = [sr.error for sr in step_results.values() if sr.error]
+            answer = f"Plan execution failed: {'; '.join(errors)}"
+        else:
+            parts = [sr.answer for sr in successful if sr.answer]
+            answer = "\n\n".join(parts) if parts else "Plan completed successfully."
+
+        # Calculate cost
+        total_cost = sum(sr.cost_usd for sr in step_results.values())
+
+        # Build reasoning trace
+        reasoning_trace: list[dict[str, Any]] = [
+            {
+                "type": "plan",
+                "content": f"Executed PlanDAG '{dag.goal}' with {len(dag.steps)} steps.",
+            }
+        ]
+        for step_id, result in step_results.items():
+            reasoning_trace.append({
+                "type": "observation",
+                "content": (
+                    f"[{step_id}] "
+                    f"{'✓' if result.success else '✗'}: "
+                    f"{result.answer[:200] if result.answer else result.error or ''}"
+                ),
+            })
+
+        # Store in episodic memory
+        memory_updates: list[str] = []
+        try:
+            summary = (
+                f"Plan: {dag.goal[:200]}\n"
+                f"Steps: {len(dag.steps)}\n"
+                f"Successful: {len(successful)}\n"
+                f"Cost: ${total_cost:.4f}"
+            )
+            item = await self._memory_manager.store(
+                content=summary,
+                memory_type="episodic",
+                metadata={
+                    "source": "plan_dag_scheduler",
+                    "step_count": len(dag.steps),
+                    "goal": dag.goal[:100],
+                },
+                importance=0.7,
+            )
+            memory_updates.append(item.id)
+        except Exception as exc:
+            logger.warning("Failed to store plan result in memory: %s", exc)
+
+        return AgentResponse(
+            answer=answer,
+            reasoning_trace=reasoning_trace,
+            memory_updates=memory_updates,
+            cost_usd=total_cost,
+            trace_id=trace_id,
+            session_id=sid,
         )
 
 

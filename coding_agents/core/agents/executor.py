@@ -1,7 +1,7 @@
 """ExecutorAgent — runs commands and reports output.
 
-The Executor SubAgent has access to execute_command and read_file.
-It runs commands and reports their output.
+The Executor SubAgent can execute commands, read files for context,
+and list directories. It focuses on running builds, tests, and scripts.
 """
 
 from __future__ import annotations
@@ -10,21 +10,22 @@ from coding_agents.core.agents.base import BaseSubAgent, SubAgentConfig, SubAgen
 from coding_agents.llm.client import LLMClient
 
 _DEFAULT_SYSTEM_PROMPT = (
-    "You are an execution agent. Run commands and report their output. "
-    "Read files for context when needed."
+    "You are an execution agent. Run commands accurately and report their output. "
+    "Read files for context when you need to understand what to run. "
+    "Use list_directory or glob to explore the project structure if needed."
 )
 
 
 class ExecutorAgent(BaseSubAgent):
     """SubAgent that executes commands and reports results.
 
-    Has access to: execute_command, read_file.
+    Has access to: execute_command, read_file, list_directory, glob.
     """
 
     DEFAULT_CONFIG = SubAgentConfig(
         role="executor",
         system_prompt=_DEFAULT_SYSTEM_PROMPT,
-        allowed_tools=["execute_command", "read_file"],
+        allowed_tools=["execute_command", "read_file", "list_directory", "glob"],
         paradigm="react",
     )
 

@@ -3,6 +3,11 @@
 from __future__ import annotations
 
 from coding_agents.core.actions.registry import ActionRegistry
+from coding_agents.core.paradigms.advanced import (
+    AdversarialVerificationParadigm,
+    SelfConsistencyParadigm,
+    TreeOfThoughtParadigm,
+)
 from coding_agents.core.paradigms.base import BaseParadigm, ParadigmResult
 from coding_agents.core.paradigms.plan_and_solve import PlanAndSolveParadigm
 from coding_agents.core.paradigms.react import ReActParadigm
@@ -13,6 +18,9 @@ _PARADIGM_MAP: dict[str, type[BaseParadigm]] = {
     "react": ReActParadigm,
     "plan_and_solve": PlanAndSolveParadigm,
     "reflection": ReflectionParadigm,
+    "tot": TreeOfThoughtParadigm,
+    "adversarial": AdversarialVerificationParadigm,
+    "self_consistency": SelfConsistencyParadigm,
 }
 
 
@@ -23,6 +31,9 @@ class ParadigmFactory:
         - ``"react"`` → ReActParadigm
         - ``"plan_and_solve"`` → PlanAndSolveParadigm
         - ``"reflection"`` → ReflectionParadigm
+        - ``"tot"`` → TreeOfThoughtParadigm
+        - ``"adversarial"`` → AdversarialVerificationParadigm
+        - ``"self_consistency"`` → SelfConsistencyParadigm
     """
 
     @staticmethod
@@ -32,8 +43,7 @@ class ParadigmFactory:
         """Create a paradigm instance by name.
 
         Args:
-            name: The paradigm identifier (e.g., "react", "plan_and_solve",
-                "reflection").
+            name: The paradigm identifier.
             llm_client: The LLM client for chat completions.
             action_registry: Registry of executable actions.
 
@@ -53,10 +63,13 @@ class ParadigmFactory:
 
 
 __all__ = [
+    "AdversarialVerificationParadigm",
     "BaseParadigm",
     "ParadigmFactory",
     "ParadigmResult",
     "PlanAndSolveParadigm",
     "ReActParadigm",
     "ReflectionParadigm",
+    "SelfConsistencyParadigm",
+    "TreeOfThoughtParadigm",
 ]

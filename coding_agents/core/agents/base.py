@@ -16,7 +16,11 @@ from __future__ import annotations
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 
+from coding_agents.core.actions.ask_user import AskUserAction
+from coding_agents.core.actions.edit_file import EditFileAction
 from coding_agents.core.actions.execute_command import ExecuteCommandAction
+from coding_agents.core.actions.glob_action import GlobAction
+from coding_agents.core.actions.grep_action import GrepAction
 from coding_agents.core.actions.list_directory import ListDirectoryAction
 from coding_agents.core.actions.read_file import ReadFileAction
 from coding_agents.core.actions.registry import ActionRegistry
@@ -81,12 +85,16 @@ class SubTask:
 
 
 # Mapping of action names to their classes for dynamic instantiation
-_ACTION_CLASS_MAP: dict[str, type[ReadFileAction | WriteFileAction | ExecuteCommandAction | SearchCodeAction | ListDirectoryAction]] = {
+_ACTION_CLASS_MAP: dict[str, type] = {
     "read_file": ReadFileAction,
     "write_file": WriteFileAction,
+    "edit_file": EditFileAction,
     "execute_command": ExecuteCommandAction,
     "search_code": SearchCodeAction,
     "list_directory": ListDirectoryAction,
+    "glob": GlobAction,
+    "grep": GrepAction,
+    "ask_user": AskUserAction,
 }
 
 

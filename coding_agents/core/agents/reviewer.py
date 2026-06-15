@@ -1,7 +1,7 @@
-"""ReviewerAgent — provides code review feedback.
+"""ReviewerAgent — reviews code for correctness, style, and edge cases.
 
-The Reviewer SubAgent has access to read_file and list_directory.
-It reads code and provides specific, actionable feedback.
+The Reviewer SubAgent has read-only file access and search capabilities.
+It cannot modify files — its job is to read, analyze, and provide feedback.
 """
 
 from __future__ import annotations
@@ -10,21 +10,23 @@ from coding_agents.core.agents.base import BaseSubAgent, SubAgentConfig, SubAgen
 from coding_agents.llm.client import LLMClient
 
 _DEFAULT_SYSTEM_PROMPT = (
-    "You are a code reviewer. Read the code and provide specific, actionable "
-    "feedback on correctness, style, and edge cases."
+    "You are a code reviewer. Read the code thoroughly using read_file, glob, "
+    "and grep to understand the full context before providing feedback. "
+    "Focus on correctness, style, performance, and edge cases. "
+    "Provide specific line-level feedback rather than vague general comments."
 )
 
 
 class ReviewerAgent(BaseSubAgent):
     """SubAgent that reviews code and provides feedback.
 
-    Has access to: read_file, list_directory.
+    Has access to: read_file, list_directory, glob, grep.
     """
 
     DEFAULT_CONFIG = SubAgentConfig(
         role="reviewer",
         system_prompt=_DEFAULT_SYSTEM_PROMPT,
-        allowed_tools=["read_file", "list_directory"],
+        allowed_tools=["read_file", "list_directory", "glob", "grep"],
         paradigm="react",
     )
 

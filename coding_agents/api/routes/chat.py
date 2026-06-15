@@ -78,6 +78,9 @@ async def _stream_response(
             "data": {
                 "answer": response.answer,
                 "memory_updates": response.memory_updates,
+                "cost_usd": response.cost_usd,
+                "trace_id": response.trace_id,
+                "session_id": response.session_id,
             },
         })
     except Exception as exc:

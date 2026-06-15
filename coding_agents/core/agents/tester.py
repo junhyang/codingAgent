@@ -1,7 +1,7 @@
 """TesterAgent — runs tests and reports results.
 
-The Tester SubAgent has access to read_file and execute_command.
-It reads test files and runs pytest commands.
+The Tester SubAgent can execute commands and read files to understand
+test frameworks and run test suites.
 """
 
 from __future__ import annotations
@@ -10,21 +10,22 @@ from coding_agents.core.agents.base import BaseSubAgent, SubAgentConfig, SubAgen
 from coding_agents.llm.client import LLMClient
 
 _DEFAULT_SYSTEM_PROMPT = (
-    "You are a testing agent. Read test files and run pytest commands. "
-    "Report test results clearly."
+    "You are a testing agent. Read test files to understand what needs testing, "
+    "then run pytest or other test commands via execute_command. "
+    "Report test results clearly, including which tests passed/failed and why."
 )
 
 
 class TesterAgent(BaseSubAgent):
     """SubAgent that runs tests and reports results.
 
-    Has access to: read_file, execute_command.
+    Has access to: read_file, execute_command, glob, grep.
     """
 
     DEFAULT_CONFIG = SubAgentConfig(
         role="tester",
         system_prompt=_DEFAULT_SYSTEM_PROMPT,
-        allowed_tools=["read_file", "execute_command"],
+        allowed_tools=["read_file", "execute_command", "glob", "grep"],
         paradigm="react",
     )
 
